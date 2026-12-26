@@ -301,7 +301,8 @@
       width: 0;
       height: 0;
       transform-style: preserve-3d;
-      pointer-events: none;
+      pointer-events: auto;
+      cursor: pointer;
     }
 
     .book-shadow {
@@ -321,6 +322,7 @@
       width: 0;
       height: 0;
       transform-style: preserve-3d;
+      pointer-events: auto;
       transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -1117,6 +1119,9 @@
           <div class="row-between"><span class="muted">Notion 書本數量</span><span id="statCount">8 本</span></div>
           <div class="row-between"><span class="muted">待同步筆數</span><span id="statPending">0 筆</span></div>
         </div>
+        <div class="muted" style="font-size:11px;line-height:1.5;">
+          提醒：Notion 內嵌視窗可能會將 <code>localStorage</code> 與 Safari 隔離；若在內嵌框中無法寫入，請於此視窗重新填入一次 <code>SYNC_PASSCODE</code>。
+        </div>
       </div>
       <div class="modal-footer">
         <button id="btnResetWorkerUrl" type="button" class="btn">重設為預設網址</button>
@@ -1236,40 +1241,138 @@
         velocity: 0,
         isDragging: false,
         dragStartX: 0,
+        dragStartY: 0,
         dragStartRot: 0,
+        dragDownTime: 0,
+        downBookId: null,
+        capturedPointerId: null,
         dragDist: 0,
+        lastBookOpenAt: 0,
         hintHidden: false,
         bookAngles: [],
         ringRadius: 280,
         openId: null,
         inspectYaw: 34,
         inspectPitch: -18,
-        addColor: '#4f6375',
-        addRating: 0,
-        addLocalCover: null,
-        addCoverFit: 'cover',
         detailLocalCover: null,
         detailCoverFit: 'cover',
         detailSpineColor: '#4f6375',
         detailRating: 0,
-        detailStatus: '想讀'
+        detailStatus: '想讀',
+        addColor: '#4f6375',
+        addRating: 0,
+        addLocalCover: null,
+        addCoverFit: 'cover'
       };
 
-      // ===== Helpers =====
+      // ===== Safe Storage (WKWebView / Notion Embed fallback) =====
+      const memStore = new Map();
+      function safeGet(key) {
+        try { return localStorage.getItem(key); } catch (_) { return memStore.has(key) ? memStore.get(key) : null; }
+      }
+      function safeSet(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) { memStore.set(key, val); }
+      }
+      function safeRemove(key) {
+        try { localStorage.removeItem(key); } catch (_) { memStore.delete(key); }
+      }
+
+      // ===== Core Helpers =====
       const $ = id => document.getElementById(id);
-      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-      const clampPages = p => clamp(Math.round(Number(p) || 240), 16, 2000);
-      const calcThicknessMm = pages => Math.round((5 + clampPages(pages) * 0.055) * 10) / 10;
-      const calcThicknessPx = mm => clamp(Math.round(mm * 1.45), 14, 96);
-      const normalizeUrl = u => String(u || DEFAULT_WORKER_URL).trim().replace(/\/+$/, '');
-      const normalizeDeg = d => { let x = d % 360; if (x > 180) x -= 360; if (x < -180) x += 360; return x; };
-      const escapeHtml = s => String(s ?? '')
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      function clamp(n, min, max) {
+        return Math.max(min, Math.min(max, n));
+      }
+
+      function clampPages(p) {
+        const num = Number(p);
+        return clamp(Number.isFinite(num) && num > 0 ? Math.round(num) : 240, 16, 2000);
+      }
+
+      function calcThicknessMm(pages) {
+        return Math.round((5 + clampPages(pages) * 0.055) * 10) / 10;
+      }
+
+      function calcThicknessPx(mm) {
+        return Math.round(clamp(12 + (Number(mm) || 18) * 0.88, 16, 68));
+      }
 
       function hashNum(str, mod) {
-        let h = 0;
-        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
-        return Math.abs(h) % mod;
+        let h = 2166136261;
+        const s = String(str || '');
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0) % Math.max(1, mod);
+      }
+
+      function normalizeDeg(deg) {
+        let d = deg % 360;
+        if (d > 180) d -= 360;
+        if (d < -180) d += 360;
+        return d;
+      }
+
+      function normalizeUrl(url) {
+        const clean = String(url || '').trim().replace(/\/+$/, '');
+        return /^https?:\/\//i.test(clean) ? clean : DEFAULT_WORKER_URL;
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // ===== Persistence =====
+      function loadState() {
+        try {
+          const s = JSON.parse(safeGet(KEY_SYNC) || '{}');
+          state.syncConfig = {
+            workerUrl: normalizeUrl(s.workerUrl || DEFAULT_WORKER_URL),
+            passcode: s.passcode || '',
+            autoSync: s.autoSync !== false,
+            lastSyncAt: s.lastSyncAt || ''
+          };
+        } catch (_) {}
+
+        try {
+          const p = JSON.parse(safeGet(KEY_PREFS) || '{}');
+          if (p && typeof p === 'object') state.prefs = p;
+        } catch (_) {}
+
+        try {
+          const b = JSON.parse(safeGet(KEY_BOOKS) || 'null');
+          if (Array.isArray(b) && b.length) {
+            state.books = b.filter(x => !isHeaderRow(x));
+            return;
+          }
+        } catch (_) {}
+
+        state.books = SEED_BOOKS.map(b => ({ ...b, tags: [...b.tags] }));
+        SEED_BOOKS.forEach(b => {
+          if (!state.prefs[b.id]) {
+            state.prefs[b.id] = { spineColor: b.spineColor, coverFit: 'cover', localCoverDataUrl: null };
+          }
+        });
+        saveBooks();
+        savePrefs();
+      }
+
+      function saveBooks() {
+        try { safeSet(KEY_BOOKS, JSON.stringify(state.books)); }
+        catch (_) { toast('本機儲存空間已滿，建議匯出 JSON 備份'); }
+      }
+      function savePrefs() {
+        try { safeSet(KEY_PREFS, JSON.stringify(state.prefs)); }
+        catch (_) { toast('圖片儲存空間不足，請改用較小圖片或 Notion 封面網址'); }
+      }
+      function saveSyncConfig() {
+        try { safeSet(KEY_SYNC, JSON.stringify(state.syncConfig)); } catch (_) {}
       }
 
       function pickDefaultColor(title) {
@@ -1328,53 +1431,6 @@
         el.classList.add('show');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
-      }
-
-      // ===== Persistence =====
-      function loadState() {
-        try {
-          const s = JSON.parse(localStorage.getItem(KEY_SYNC) || '{}');
-          state.syncConfig = {
-            workerUrl: normalizeUrl(s.workerUrl || DEFAULT_WORKER_URL),
-            passcode: s.passcode || '',
-            autoSync: s.autoSync !== false,
-            lastSyncAt: s.lastSyncAt || ''
-          };
-        } catch (_) {}
-
-        try {
-          const p = JSON.parse(localStorage.getItem(KEY_PREFS) || '{}');
-          if (p && typeof p === 'object') state.prefs = p;
-        } catch (_) {}
-
-        try {
-          const b = JSON.parse(localStorage.getItem(KEY_BOOKS) || 'null');
-          if (Array.isArray(b) && b.length) {
-            state.books = b.filter(x => !isHeaderRow(x));
-            return;
-          }
-        } catch (_) {}
-
-        state.books = SEED_BOOKS.map(b => ({ ...b, tags: [...b.tags] }));
-        SEED_BOOKS.forEach(b => {
-          if (!state.prefs[b.id]) {
-            state.prefs[b.id] = { spineColor: b.spineColor, coverFit: 'cover', localCoverDataUrl: null };
-          }
-        });
-        saveBooks();
-        savePrefs();
-      }
-
-      function saveBooks() {
-        try { localStorage.setItem(KEY_BOOKS, JSON.stringify(state.books)); }
-        catch (_) { toast('本機儲存空間已滿，建議匯出 JSON 備份'); }
-      }
-      function savePrefs() {
-        try { localStorage.setItem(KEY_PREFS, JSON.stringify(state.prefs)); }
-        catch (_) { toast('圖片儲存空間不足，請改用較小圖片或 Notion 封面網址'); }
-      }
-      function saveSyncConfig() {
-        try { localStorage.setItem(KEY_SYNC, JSON.stringify(state.syncConfig)); } catch (_) {}
       }
 
       // ===== Sync Status UI =====
@@ -1666,10 +1722,11 @@
 
         const stars = '★'.repeat(book.rating || 0) + '☆'.repeat(5 - (book.rating || 0));
         const shortQuote = (book.quote || '').trim().slice(0, 44);
+        const bid = escapeHtml(book.id);
 
         return `
           <!-- 1. Outward Spine (+Z) -->
-          <div class="face face-spine"
+          <div class="face face-spine" data-book-id="${bid}"
                style="width:${T}px;height:${H}px;background-color:${escapeHtml(color)};color:${ink};
                       transform:translate3d(${-T / 2}px,${-H}px,${D / 2}px);">
             <div class="spine-foil"></div>
@@ -1679,19 +1736,19 @@
           </div>
 
           <!-- 2. Inward Fore-edge (-Z) -->
-          <div class="face face-fore"
+          <div class="face face-fore" data-book-id="${bid}"
                style="width:${T}px;height:${H}px;
                       transform:translate3d(${-T / 2}px,${-H}px,${-D / 2}px) rotateY(180deg);"></div>
 
           <!-- 3. Front Cover (-X, un-mirrored) -->
-          <div class="face face-front"
+          <div class="face face-front" data-book-id="${bid}"
                style="width:${D}px;height:${H}px;background-color:${escapeHtml(color)};
                       transform:translate3d(${-D / 2}px,${-H}px,0) translateX(${-T / 2}px) rotateY(-90deg);">
             ${frontInner}
           </div>
 
           <!-- 4. Back Cover (+X) -->
-          <div class="face face-back"
+          <div class="face face-back" data-book-id="${bid}"
                style="width:${D}px;height:${H}px;background-color:${escapeHtml(color)};color:${ink};
                       transform:translate3d(${-D / 2}px,${-H}px,0) translateX(${T / 2}px) rotateY(90deg);">
             <div class="cloth-cover" style="background-color:${escapeHtml(color)};color:${ink};">
@@ -1715,14 +1772,14 @@
           </div>
 
           <!-- 5. Top Page Edge (-Y, recessed headband along +Z spine) -->
-          <div class="face face-top"
+          <div class="face face-top" data-book-id="${bid}"
                style="width:${Math.max(8, T - 2)}px;height:${D - 4}px;
                       border-bottom:4px solid ${escapeHtml(color)};
                       border-top:2px solid ${escapeHtml(color)};
                       transform:translate3d(${-(Math.max(8, T - 2)) / 2}px,${-(D - 4) / 2}px,0) translateY(${-H + 2}px) rotateX(90deg);"></div>
 
           <!-- 6. Bottom Page Edge (+Y) -->
-          <div class="face face-bottom"
+          <div class="face face-bottom" data-book-id="${bid}"
                style="width:${Math.max(8, T - 2)}px;height:${D - 4}px;
                       border-top:3px solid ${escapeHtml(color)};
                       transform:translate3d(${-(Math.max(8, T - 2)) / 2}px,${-(D - 4) / 2}px,0) rotateX(-90deg);"></div>
@@ -1778,13 +1835,14 @@
           const { T, D } = getBookDims(book);
           const vis = getBookVisual(book);
           const theta = state.bookAngles[i];
+          const bid = escapeHtml(book.id);
           return `
-            <div class="book-slot" data-id="${escapeHtml(book.id)}" data-idx="${i}"
+            <div class="book-slot" data-id="${bid}" data-book-id="${bid}" data-idx="${i}" data-angle="${theta.toFixed(4)}"
                  style="transform:rotateY(${theta.toFixed(2)}deg) translateZ(${state.ringRadius}px);">
               <div class="book-shadow"
                    style="width:${T + 38}px;height:${D + 28}px;
                           transform:translate3d(${-(T + 38) / 2}px,${-(D + 28) / 2}px,0) translateY(6px) rotateX(90deg);"></div>
-              <div class="book-3d">
+              <div class="book-3d" data-book-id="${bid}">
                 ${buildBookFacesHTML(book, vis, 1)}
               </div>
             </div>
@@ -1793,23 +1851,70 @@
 
         spinner.querySelectorAll('.book-slot').forEach(slot => {
           const idx = Number(slot.dataset.idx);
-          const id = slot.dataset.id;
-          slot.querySelectorAll('.face').forEach(face => {
-            face.addEventListener('pointerenter', () => {
-              if (!state.isDragging) slot.classList.add('hovered');
-            });
-            face.addEventListener('pointerleave', () => slot.classList.remove('hovered'));
-            face.addEventListener('click', e => {
-              if (state.dragDist >= 6) return;
-              e.stopPropagation();
-              hideHint();
-              focusBook(idx, true, id);
-            });
+          const id = slot.dataset.bookId;
+          slot.addEventListener('pointerenter', () => {
+            if (!state.isDragging) slot.classList.add('hovered');
+          });
+          slot.addEventListener('pointerleave', () => slot.classList.remove('hovered'));
+          // Fallback click listener with 350ms deduplication guard
+          slot.addEventListener('click', e => {
+            if (state.dragDist > 12) return;
+            e.stopPropagation();
+            triggerBookOpen(id, idx);
           });
         });
 
         updateSceneScale();
         applyRot();
+      }
+
+      // Unified single-tap opener with 350ms deduplication guard
+      function triggerBookOpen(bookId, idx) {
+        if (!bookId) return;
+        const now = Date.now();
+        if (now - state.lastBookOpenAt < 350) return;
+        state.lastBookOpenAt = now;
+        hideHint();
+        if (typeof idx === 'number' && idx >= 0 && state.bookAngles[idx] !== undefined) {
+          focusBook(idx, false);
+        } else {
+          const foundIdx = getFilteredBooks().findIndex(b => b.id === bookId);
+          if (foundIdx >= 0) focusBook(foundIdx, false);
+        }
+        openDetailModal(bookId);
+      }
+
+      // Layer 4 WebKit 3D geometric hit-test fallback sorted front-to-back by camera-space Z depth
+      function hitTestBookByGeometry(clientX, clientY) {
+        const pad = 4;
+        const candidates = [];
+        const slots = $('ringSpinner').querySelectorAll('.book-slot');
+        slots.forEach(slot => {
+          const id = slot.dataset.bookId;
+          if (!id) return;
+          let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+          slot.querySelectorAll('.face').forEach(face => {
+            const r = face.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return;
+            if (r.left < minL) minL = r.left;
+            if (r.top < minT) minT = r.top;
+            if (r.right > maxR) maxR = r.right;
+            if (r.bottom > maxB) maxB = r.bottom;
+          });
+          if (minL === Infinity) return;
+          if (
+            clientX >= minL - pad && clientX <= maxR + pad &&
+            clientY >= minT - pad && clientY <= maxB + pad
+          ) {
+            const thetaDeg = parseFloat(slot.dataset.angle || '0');
+            const worldRad = ((thetaDeg + state.rot) * Math.PI) / 180;
+            const zDepth = Math.cos(worldRad);
+            candidates.push({ id, idx: Number(slot.dataset.idx), zDepth });
+          }
+        });
+        if (!candidates.length) return null;
+        candidates.sort((a, b) => b.zDepth - a.zDepth);
+        return candidates[0];
       }
 
       function applyRot() {
@@ -1944,51 +2049,62 @@
       }
 
       function openDetailModal(id) {
-        const book = state.books.find(b => b.id === id);
-        if (!book) return;
-        const vis = getBookVisual(book);
-        state.openId = id;
-        state.inspectYaw = 34;
-        state.inspectPitch = -18;
-        state.detailLocalCover = vis.localCoverDataUrl;
-        state.detailCoverFit = vis.coverFit;
-        state.detailSpineColor = vis.spineColor;
-        state.detailRating = book.rating || 0;
-        state.detailStatus = book.status || '想讀';
+        try {
+          const book = state.books.find(b => b.id === id);
+          if (!book) return;
+          const vis = getBookVisual(book);
+          state.openId = id;
+          state.inspectYaw = 34;
+          state.inspectPitch = -18;
+          state.detailLocalCover = vis.localCoverDataUrl;
+          state.detailCoverFit = vis.coverFit;
+          state.detailSpineColor = vis.spineColor;
+          state.detailRating = Number(book.rating) || 0;
+          state.detailStatus = book.status || '想讀';
 
-        $('detailHeading').textContent = book.title;
-        $('detailSyncTag').textContent = book.pendingSync ? '尚未同步至 Notion（離線暫存）' : (String(book.id).startsWith('local-') ? '僅存於本機' : '已與 Notion 連結');
-        $('editTitle').value = book.title || '';
-        $('editAuthor').value = book.author || '';
-        $('editPagesNum').value = clampPages(book.pages);
-        $('editPagesSlider').value = clampPages(book.pages);
-        $('editTags').value = (book.tags || []).join(', ');
-        $('editQuote').value = book.quote || '';
-        $('editNotes').value = book.notes || '';
-        $('editCoverUrl').value = book.coverUrl || '';
-        $('editColorInput').value = state.detailSpineColor;
+          $('detailHeading').textContent = book.title || '書籍詳情';
+          $('detailSyncTag').textContent = book.pendingSync ? '尚未同步至 Notion（離線暫存）' : (String(book.id).startsWith('local-') ? '僅存於本機' : '已與 Notion 連結');
+          $('editTitle').value = book.title || '';
+          $('editAuthor').value = book.author || '';
+          $('editPagesNum').value = clampPages(book.pages);
+          $('editPagesSlider').value = clampPages(book.pages);
+          $('editTags').value = (Array.isArray(book.tags) ? book.tags : getTagsArray(book.tags)).join(', ');
+          $('editQuote').value = book.quote || '';
+          $('editNotes').value = book.notes || '';
+          $('editCoverUrl').value = book.coverUrl || '';
+          $('editColorInput').value = state.detailSpineColor;
 
-        $('btnDeleteBook').classList.remove('hidden');
-        $('btnConfirmDelete').classList.add('hidden');
-        const nLink = $('btnOpenNotion');
-        if (book.url) { nLink.href = book.url; nLink.classList.remove('hidden'); }
-        else { nLink.classList.add('hidden'); }
+          $('btnDeleteBook').classList.remove('hidden');
+          $('btnConfirmDelete').classList.add('hidden');
+          const nLink = $('btnOpenNotion');
+          if (book.url) { nLink.href = book.url; nLink.classList.remove('hidden'); }
+          else { nLink.classList.add('hidden'); }
 
-        updateDetailCoverActions();
-        syncDetailStatusChips();
-        renderStars('editStars', state.detailRating, n => {
-          state.detailRating = state.detailRating === n ? 0 : n;
-          renderStars('editStars', state.detailRating, arguments.callee);
+          updateDetailCoverActions();
+          syncDetailStatusChips();
+          const onPickStar = n => {
+            state.detailRating = state.detailRating === n ? 0 : n;
+            renderStars('editStars', state.detailRating, onPickStar);
+            renderInspectPreview();
+          };
+          renderStars('editStars', state.detailRating, onPickStar);
+          const onPickColor = hex => {
+            state.detailSpineColor = hex;
+            $('editColorInput').value = hex;
+            renderPalette('editPalette', hex, onPickColor);
+            renderInspectPreview();
+          };
+          renderPalette('editPalette', state.detailSpineColor, onPickColor);
           renderInspectPreview();
-        });
-        renderPalette('editPalette', state.detailSpineColor, hex => {
-          state.detailSpineColor = hex;
-          $('editColorInput').value = hex;
-          renderPalette('editPalette', hex, arguments.callee);
-          renderInspectPreview();
-        });
-        renderInspectPreview();
-        $('detailModal').classList.add('open');
+          $('detailModal').classList.add('open');
+        } catch (err) {
+          toast('開啟書籍詳情時發生錯誤：' + (err?.message || '未知錯誤'));
+        }
+      }
+
+      function closeDetailModal() {
+        $('detailModal').classList.remove('open');
+        state.openId = null;
       }
 
       function updateDetailCoverActions() {
@@ -2002,26 +2118,21 @@
         });
       }
 
-      function closeDetailModal() {
-        $('detailModal').classList.remove('open');
-        state.openId = null;
-      }
-
-      // ===== Add Modal =====
       function updateAddPreview() {
-        const p = clampPages($('addPagesNum').value);
-        const mm = calcThicknessMm(p);
+        const pages = clampPages($('addPagesNum').value);
+        const mm = calcThicknessMm(pages);
+        const px = calcThicknessPx(mm);
         $('addThickReadout').textContent = `預估厚度 ${mm} mm`;
-        $('addSpineBar').style.width = `${calcThicknessPx(mm)}px`;
+        $('addSpineBar').style.width = `${px}px`;
         $('addSpineBar').style.background = state.addColor;
-
-        const box = $('addCoverPreview');
+        const preview = $('addCoverPreview');
         if (state.addLocalCover) {
-          box.innerHTML = `<img src="${state.addLocalCover}" alt="預覽" style="width:100%;height:100%;object-fit:${state.addCoverFit};" />`;
+          const fit = state.addCoverFit === 'contain' ? 'contain' : 'cover';
+          preview.innerHTML = `<img src="${escapeHtml(state.addLocalCover)}" alt="封面預覽" style="width:100%;height:100%;object-fit:${fit};display:block;background:${escapeHtml(state.addColor)};" />`;
           $('addLocalActions').classList.remove('hidden');
           $('btnAddToggleFit').textContent = state.addCoverFit === 'contain' ? '完整顯示' : '填滿裁切';
         } else {
-          box.textContent = '無';
+          preview.textContent = '無';
           $('addLocalActions').classList.add('hidden');
         }
       }
@@ -2035,16 +2146,18 @@
         $('addPagesNum').value = 280;
         $('addPagesSlider').value = 280;
         $('addColorInput').value = state.addColor;
-        renderStars('addStars', 0, n => {
+        const onPickAddStar = n => {
           state.addRating = state.addRating === n ? 0 : n;
-          renderStars('addStars', state.addRating, arguments.callee);
-        });
-        renderPalette('addPalette', state.addColor, hex => {
+          renderStars('addStars', state.addRating, onPickAddStar);
+        };
+        renderStars('addStars', 0, onPickAddStar);
+        const onPickAddColor = hex => {
           state.addColor = hex;
           $('addColorInput').value = hex;
-          renderPalette('addPalette', hex, arguments.callee);
+          renderPalette('addPalette', hex, onPickAddColor);
           updateAddPreview();
-        });
+        };
+        renderPalette('addPalette', state.addColor, onPickAddColor);
         updateAddPreview();
         $('addModal').classList.add('open');
       }
@@ -2085,9 +2198,9 @@
           document.body.classList.toggle('dark', dark);
           $('themeIcon').textContent = dark ? '☾' : '◐';
           $('themeText').textContent = dark ? '深夜' : '晨光';
-          try { localStorage.setItem(KEY_THEME, dark ? 'dark' : 'light'); } catch (_) {}
+          safeSet(KEY_THEME, dark ? 'dark' : 'light');
         };
-        applyTheme(localStorage.getItem(KEY_THEME) === 'dark');
+        applyTheme(safeGet(KEY_THEME) === 'dark');
         $('btnTheme').addEventListener('click', () => applyTheme(!document.body.classList.contains('dark')));
 
         // Popovers
@@ -2127,79 +2240,143 @@
           state.search = '';
           state.statusFilter = '全部';
           $('searchInput').value = '';
-          $('statusFilterRow').querySelectorAll('.chip').forEach(c => c.classList.toggle('active', c.dataset.filter === '全部'));
+          $('statusFilterRow').querySelectorAll('.chip').forEach(c => {
+            c.classList.toggle('active', c.dataset.filter === '全部');
+          });
+          renderSearchList();
           renderRing();
         });
 
-        // Export / Import
+        // Export / Backup
+        const csvEscape = val => {
+          const s = String(val ?? '');
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
         $('btnExportCSV').addEventListener('click', () => {
-          const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-          const header = ['書名', '作者', '頁數', '預估厚度mm', '閱讀狀態', '評分', '標籤', '關鍵摘錄', '個人心得', '建立日期'].join(',');
+          closePopovers();
+          const header = ['書名', '作者', '頁數', '預估厚度mm', '閱讀狀態', '評分', '標籤', '關鍵摘錄', '個人心得', '建立日期'];
           const rows = state.books.map(b => [
-            b.title, b.author, b.pages, b.thicknessMm, b.status, b.rating,
-            (b.tags || []).join(', '), b.quote, b.notes, b.createdAt
-          ].map(esc).join(','));
-          downloadFile('\uFEFF' + [header, ...rows].join('\n'), 'circle-shelf-notion.csv', 'text/csv;charset=utf-8');
+            b.title, b.author, clampPages(b.pages),
+            b.thicknessMm ?? calcThicknessMm(b.pages),
+            b.status || '想讀', b.rating || 0,
+            getTagsArray(b.tags).join(', '),
+            b.quote || '', b.notes || '', b.createdAt || ''
+          ].map(csvEscape).join(','));
+          downloadFile('\uFEFF' + [header.join(','), ...rows].join('\n'), 'circle-shelf-notion.csv', 'text/csv;charset=utf-8;');
           toast('已匯出 Notion CSV');
         });
         $('btnExportJSON').addEventListener('click', () => {
-          const payload = { version: 1, exportedAt: new Date().toISOString(), books: state.books, prefs: state.prefs };
-          downloadFile(JSON.stringify(payload, null, 2), 'circle-shelf-backup.json', 'application/json');
+          closePopovers();
+          const payload = JSON.stringify({
+            books: state.books,
+            prefs: state.prefs,
+            exportedAt: new Date().toISOString()
+          }, null, 2);
+          downloadFile(payload, 'circle-shelf-backup.json', 'application/json;charset=utf-8;');
           toast('已匯出 JSON 備份（含本機封面）');
         });
-        $('inputImportJSON').addEventListener('change', e => {
-          const f = e.target.files[0];
-          if (!f) return;
-          const reader = new FileReader();
-          reader.onload = () => {
-            try {
-              const data = JSON.parse(String(reader.result || ''));
-              if (Array.isArray(data)) {
-                state.books = data.filter(x => !isHeaderRow(x));
-              } else if (data && Array.isArray(data.books)) {
-                state.books = data.books.filter(x => !isHeaderRow(x));
-                if (data.prefs && typeof data.prefs === 'object') state.prefs = { ...state.prefs, ...data.prefs };
-                savePrefs();
-              } else throw new Error();
-              saveBooks();
-              renderRing();
-              updateSyncUI();
-              toast(`已匯入 ${state.books.length} 本書籍`);
-            } catch (_) {
-              toast('JSON 備份格式不正確');
-            }
-          };
-          reader.readAsText(f, 'utf-8');
+        $('inputImportJSON').addEventListener('change', async e => {
+          closePopovers();
+          const file = e.target.files[0];
           e.target.value = '';
+          if (!file) return;
+          try {
+            const parsed = JSON.parse(await file.text());
+            const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.books) ? parsed.books : null);
+            if (!list) throw new Error('JSON 格式不正確');
+            state.books = list.filter(b => b && b.title && !isHeaderRow(b)).map(b => ({
+              ...b,
+              pages: clampPages(b.pages),
+              thicknessMm: typeof b.thicknessMm === 'number' && b.thicknessMm > 0 ? Math.round(b.thicknessMm * 10) / 10 : calcThicknessMm(b.pages),
+              tags: getTagsArray(b.tags)
+            }));
+            if (parsed && parsed.prefs && typeof parsed.prefs === 'object') {
+              state.prefs = { ...state.prefs, ...parsed.prefs };
+              savePrefs();
+            }
+            saveBooks();
+            renderRing();
+            renderSearchList();
+            updateSyncUI();
+            toast(`已匯入 ${state.books.length} 本書籍備份`);
+          } catch (err) {
+            toast(`匯入失敗：${err.message || '檔案格式錯誤'}`);
+          }
         });
 
-        // Stage Drag / Wheel / Keyboard
+        // Stage Drag / Wheel / Keyboard (4-layer bulletproof tap resolver)
         const stage = $('viewportStage');
         stage.addEventListener('pointerdown', e => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           state.isDragging = true;
           state.dragStartX = e.clientX;
+          state.dragStartY = e.clientY;
           state.dragStartRot = state.rot;
+          state.dragDownTime = Date.now();
           state.dragDist = 0;
           state.velocity = 0;
+          state.capturedPointerId = null;
+          // Layer 1: record target book at pointerdown (NO setPointerCapture here!)
+          const hit = e.target && e.target.closest ? e.target.closest('[data-book-id]') : null;
+          state.downBookId = hit ? hit.getAttribute('data-book-id') : null;
           stage.classList.add('dragging');
-          try { stage.setPointerCapture(e.pointerId); } catch (_) {}
         });
         stage.addEventListener('pointermove', e => {
           if (!state.isDragging) return;
           const dx = e.clientX - state.dragStartX;
-          state.dragDist = Math.max(state.dragDist, Math.abs(dx));
-          if (state.dragDist > 8) hideHint();
+          const dy = e.clientY - state.dragStartY;
+          state.dragDist = Math.max(state.dragDist, Math.hypot(dx, dy));
+          if (state.dragDist > 10) {
+            hideHint();
+            if (state.capturedPointerId === null) {
+              try {
+                stage.setPointerCapture(e.pointerId);
+                state.capturedPointerId = e.pointerId;
+              } catch (_) {}
+            }
+          }
           const next = state.dragStartRot + dx * 0.32;
           state.velocity = next - state.rot;
           state.rot = next;
           state.targetRot = next;
           applyRot();
         });
-        const endDrag = () => {
+        const endDrag = e => {
           if (!state.isDragging) return;
+          const elapsed = Date.now() - state.dragDownTime;
+          const travel = state.dragDist;
+          const downId = state.downBookId;
           state.isDragging = false;
+          state.downBookId = null;
+          state.capturedPointerId = null;
           stage.classList.remove('dragging');
+
+          // 4-layer bullet-proof tap resolver
+          if (e && e.type === 'pointerup' && travel <= 12 && elapsed <= 700) {
+            let resolvedId = downId;
+            // Layer 2: target at pointerup
+            if (!resolvedId && e.target && e.target.closest) {
+              const el2 = e.target.closest('[data-book-id]');
+              if (el2) resolvedId = el2.getAttribute('data-book-id');
+            }
+            // Layer 3: elementFromPoint at pointerup coordinates
+            if (!resolvedId && typeof document.elementFromPoint === 'function') {
+              const elAt = document.elementFromPoint(e.clientX, e.clientY);
+              const el3 = elAt && elAt.closest ? elAt.closest('[data-book-id]') : null;
+              if (el3) resolvedId = el3.getAttribute('data-book-id');
+            }
+            // Layer 4: pure geometric hit-test sorted front-to-back by Z depth
+            if (!resolvedId) {
+              const geo = hitTestBookByGeometry(e.clientX, e.clientY);
+              if (geo) {
+                triggerBookOpen(geo.id, geo.idx);
+                return;
+              }
+            }
+            if (resolvedId) {
+              triggerBookOpen(resolvedId);
+            }
+          }
         };
         stage.addEventListener('pointerup', endDrag);
         stage.addEventListener('pointercancel', endDrag);
