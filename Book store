@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>圓環書庫</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Noto Serif TC"', 'Georgia', '"PMingLiU"', 'serif'],
+            sans: ['"Noto Sans TC"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-center: #F5F1E9;
+      --bg-edge: #EDE7DC;
+      --ink: #262320;
+      --ink-muted: rgba(38, 35, 32, 0.56);
+      --border: rgba(38, 35, 32, 0.12);
+      --accent: #566E82;
+      --accent-warm: #7E6551;
+      --accent-soft: rgba(86, 110, 130, 0.12);
+      --glass: rgba(252, 250, 245, 0.88);
+      --panel: #FCF9F4;
+      --panel-subtle: #F0EAE0;
+      --shadow-core: rgba(20, 16, 12, 0.22);
+      --shadow-mid: rgba(20, 16, 12, 0.08);
+      --paper-top: #F4EFE4;
+      --paper-line: #DDD6C6;
+      --paper-bottom: #DDD6C7;
+    }
+
+    body.dark {
+      --bg-center: #19191C;
+      --bg-edge: #0E0E10;
+      --ink: #EAE4D9;
+      --ink-muted: rgba(234, 228, 217, 0.56);
+      --border: rgba(234, 228, 217, 0.12);
+      --accent: #7D99B0;
+      --accent-warm: #B89B82;
+      --accent-soft: rgba(125, 153, 176, 0.16);
+      --glass: rgba(28, 28, 32, 0.9);
+      --panel: #1F1F23;
+      --panel-subtle: #28282D;
+      --shadow-core: rgba(0, 0, 0, 0.48);
+      --shadow-mid: rgba(0, 0, 0, 0.2);
+      --paper-top: #E6DFD1;
+      --paper-line: #C7BFA9;
+      --paper-bottom: #CFC7B7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(ellipse 72% 62% at 50% 42%, var(--bg-center) 0%, var(--bg-edge) 100%);
+      color: var(--ink);
+      font-family: "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
+      transition: color 0.3s ease;
+    }
+
+    /* Glass Pill Controls */
+    .glass-pill {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--ink);
+      box-shadow: 0 2px 12px rgba(20, 16, 12, 0.06);
+    }
+    .panel-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .panel-subtle {
+      background: var(--panel-subtle);
+      border: 1px solid var(--border);
+    }
+    .accent-btn {
+      background: var(--accent);
+      color: #FCF9F4;
+    }
+    body.dark .accent-btn {
+      color: #151517;
+    }
+    .muted-text {
+      color: var(--ink-muted);
+    }
+
+    /* ===== Bulletproof 3D Scene Architecture =====
+       CRITICAL: Never set overflow:hidden, filter, opacity<1, or backdrop-filter
+       on .camera-tilt, .ring, .book-slot, .book-lift, or .book-3d! */
+    .stage-wrapper {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      cursor: grab;
+      z-index: 10;
+    }
+    .stage-wrapper.is-dragging {
+      cursor: grabbing;
+    }
+
+    .stage-viewport {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1350px;
+      perspective-origin: 50% 38%;
+      overflow: hidden;
+    }
+
+    .camera-tilt {
+      position: relative;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      transform: translateY(16px) scale(var(--scene-scale, 1)) rotateX(-23deg);
+    }
+
+    .ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    .book-slot {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      pointer-events: none;
+    }
+
+    .book-lift {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .book-slot.is-hovered .book-lift {
+      transform: translateY(-14px) translateZ(18px);
+    }
+
+    .book-3d {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+    }
+
+    /* Leaf faces (flat, crisp, backface hidden) */
+    .face {
+      position: absolute;
+      left: 0;
+      top: 0;
+      box-sizing: border-box;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      transform-style: flat;
+      pointer-events: auto;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    /* Subtle individual contact shadow directly beneath each book footprint */
+    .book-shadow {
+      position: absolute;
+      left: 0;
+      top: 0;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, var(--shadow-core) 0%, var(--shadow-mid) 48%, rgba(20, 16, 12, 0) 76%);
+      pointer-events: none;
+      transform-style: flat;
+    }
+
+    /* 1. Spine (+Z outward) */
+    .face-spine {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 2px 10px;
+      border-radius: 1.5px;
+      background-image:
+        linear-gradient(90deg,
+          rgba(255, 255, 255, 0.16) 0%,
+          rgba(0, 0, 0, 0.22) 7%,
+          rgba(255, 255, 255, 0.05) 22%,
+          rgba(0, 0, 0, 0) 50%,
+          rgba(0, 0, 0, 0.12) 86%,
+          rgba(0, 0, 0, 0.22) 94%,
+          rgba(255, 255, 255, 0.1) 100%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 0 rgba(0,0,0,0.2);
+    }
+
+    .spine-rule {
+      width: 68%;
+      height: 1px;
+      background: currentColor;
+      opacity: 0.36;
+      flex-shrink: 0;
+    }
+
+    .spine-title {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      font-family: "Noto Serif TC", Georgia, serif;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      line-height: 1.05;
+      max-height: 68%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .spine-author {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      font-family: "Noto Sans TC", sans-serif;
+      font-size: 8.5px;
+      letter-spacing: 0.06em;
+      opacity: 0.78;
+      max-height: 24%;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    /* 2. Fore-edge (-Z inward) */
+    .face-fore {
+      background-color: var(--paper-top);
+      background-image: repeating-linear-gradient(
+        90deg,
+        var(--paper-top) 0px,
+        var(--paper-top) 1.5px,
+        var(--paper-line) 2.2px,
+        #F8F4EC 3.2px
+      );
+      box-shadow: inset 0 4px 10px rgba(0,0,0,0.16), inset 0 -4px 10px rgba(0,0,0,0.16), inset 3px 0 8px rgba(0,0,0,0.1), inset -3px 0 8px rgba(0,0,0,0.1);
+    }
+
+    /* 3. Front Cover (-X side) */
+    .face-front {
+      border-radius: 2px 0 0 2px;
+      box-shadow: inset -6px 0 12px rgba(0,0,0,0.22), inset 1px 0 0 rgba(255,255,255,0.14);
+    }
+
+    /* 4. Back Cover (+X side) */
+    .face-back {
+      border-radius: 0 2px 2px 0;
+      box-shadow: inset 6px 0 12px rgba(0,0,0,0.2);
+    }
+
+    /* 5. Top Page Edge (faces UP toward camera) */
+    .face-top {
+      background-color: var(--paper-top);
+      background-image: repeating-linear-gradient(
+        90deg,
+        var(--paper-top) 0px,
+        var(--paper-top) 1.5px,
+        var(--paper-line) 2.2px,
+        #FAF6EE 3.2px
+      );
+      box-shadow: inset 0 0 10px rgba(0,0,0,0.12);
+    }
+
+    /* 6. Bottom Page Edge */
+    .face-bottom {
+      background-color: var(--paper-bottom);
+      box-shadow: inset 0 0 8px rgba(0,0,0,0.14);
+    }
+
+    /* Minimalist editorial hardcover artwork (when no custom cover image is uploaded) */
+    .editorial-cover {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 15px 13px 13px;
+      background-image:
+        linear-gradient(145deg, rgba(255,255,255,0.14) 0%, rgba(0,0,0,0.12) 100%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 4px);
+    }
+    .editorial-border {
+      position: absolute;
+      inset: 8px;
+      border: 1px solid currentColor;
+      opacity: 0.24;
+      pointer-events: none;
+    }
+
+    /* Modal Inspect 3D Stage */
+    .inspect-stage {
+      perspective: 1150px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .inspect-stage.is-dragging { cursor: grabbing; }
+    .inspect-pivot {
+      position: relative;
+      width: 0;
+      height: 0;
+      transform-style: preserve-3d;
+      transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .inspect-pivot.no-transition { transition: none; }
+
+    /* Modal Overlay */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(16, 15, 13, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-card {
+      transform: translateY(14px) scale(0.98);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .modal-backdrop.open .modal-card {
+      transform: translateY(0) scale(1);
+    }
+
+    /* Range Slider */
+    input[type="range"].page-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      outline: none;
+    }
+    input[type="range"].page-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: var(--accent);
+      cursor: pointer;
+      border: 2px solid var(--panel);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.22);
+    }
+
+    /* Upload Drop Zone */
+    .drop-zone.drag-over {
+      border-color: var(--accent) !important;
+      background: var(--accent-soft) !important;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 120;
+      transition: all 0.24s ease;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Discrete scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+  </style>
+</head>
+<body>
+
+  <!-- ===== Floating Corner Controls (NO title bar / NO header) ===== -->
+  <div class="fixed top-[18px] right-[18px] z-[60] flex items-center gap-2 flex-wrap justify-end max-w-[92vw]">
+    <!-- Expandable Search Pill -->
+    <div id="searchPill" class="glass-pill rounded-full flex items-center overflow-hidden transition-all duration-200 px-2.5 h-9 gap-1.5">
+      <button id="btnSearchToggle" type="button" title="搜尋書籍" class="flex items-center gap-1.5 text-xs focus:outline-none">
+        <svg class="w-3.5 h-3.5 muted-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <span id="bookCountBadge" class="text-[11px] muted-text whitespace-nowrap">共 8 本</span>
+      </button>
+      <input id="searchInput" type="text" placeholder="搜尋書名、作者、標籤…"
+             class="hidden w-36 sm:w-44 bg-transparent text-xs focus:outline-none pl-1" />
+      <button id="btnSearchClear" type="button" class="hidden text-[11px] muted-text hover:opacity-80 px-1">✕</button>
+    </div>
+
+    <!-- Theme Toggle -->
+    <button id="btnThemeToggle" type="button" class="glass-pill rounded-full h-9 px-3 text-xs flex items-center gap-1.5 hover:opacity-85 transition-opacity">
+      <span id="themeIcon">◐</span>
+      <span id="themeLabel">晨光</span>
+    </button>
+
+    <!-- Backup Dropdown -->
+    <div class="relative">
+      <button id="btnBackupToggle" type="button" class="glass-pill rounded-full h-9 px-3 text-xs hover:opacity-85 transition-opacity whitespace-nowrap">
+        匯出／備份 ▾
+      </button>
+      <div id="backupMenu" class="hidden panel-card absolute right-0 mt-2 w-56 rounded-xl shadow-xl py-1.5 z-[70] text-xs">
+        <button id="btnExportCSV" type="button" class="w-full text-left px-4 py-2 hover:bg-black/5">匯出 Notion CSV</button>
+        <button id="btnExportJSON" type="button" class="w-full text-left px-4 py-2 hover:bg-black/5">匯出 JSON 備份（含封面）</button>
+        <label class="block w-full text-left px-4 py-2 hover:bg-black/5 cursor-pointer">
+          匯入 JSON 還原
+          <input id="inputImportJSON" type="file" accept=".json" class="hidden" />
+        </label>
+        <div class="my-1 border-t" style="border-color: var(--border);"></div>
+        <button id="btnOpenResetConfirm" type="button" class="w-full text-left px-4 py-2 text-rose-600 hover:bg-rose-500/10">重置範例書單</button>
+      </div>
+    </div>
+
+    <!-- Add Book Primary Button -->
+    <button id="btnOpenAdd" type="button" class="accent-btn rounded-full h-9 px-4 text-xs font-medium shadow-sm hover:opacity-90 transition-opacity flex items-center gap-1 whitespace-nowrap">
+      <span>＋</span> 新增書籍
+    </button>
+  </div>
+
+  <!-- Soft Left / Right One-Click Rotation Arrows -->
+  <button id="btnArrowPrev" type="button" title="上一本 (←)"
+          class="glass-pill fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full flex items-center justify-center text-lg muted-text hover:opacity-100 opacity-65 transition-opacity">‹</button>
+  <button id="btnArrowNext" type="button" title="下一本 (→)"
+          class="glass-pill fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full flex items-center justify-center text-lg muted-text hover:opacity-100 opacity-65 transition-opacity">›</button>
+
+  <!-- ===== Bulletproof 3D Floating Circular Stage (NO disc / NO pedestal) ===== -->
+  <div id="stageWrapper" class="stage-wrapper">
+    <div id="stageViewport" class="stage-viewport">
+      <div id="cameraTilt" class="camera-tilt">
+        <div id="ring" class="ring"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Empty / Search No-Match State -->
+  <div id="emptyState" class="hidden fixed inset-0 z-20 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
+    <p class="font-serif text-lg mb-3">找不到符合條件的書籍</p>
+    <button id="btnClearEmpty" type="button" class="pointer-events-auto glass-pill rounded-full px-4 py-2 text-xs hover:opacity-85">清除搜尋條件</button>
+  </div>
+
+  <!-- Subtle Bottom Hint -->
+  <div class="fixed bottom-[16px] left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center w-full px-4">
+    <p class="text-[11px] tracking-wider muted-text">拖曳或滾輪旋轉 · 點擊書本抽出閱讀 · 左右方向鍵</p>
+  </div>
+
+  <!-- ===== 3D Reading & Editing Modal ===== -->
+  <div id="detailModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="detailTitleHeading">
+    <div class="modal-card panel-card w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden flex flex-col lg:flex-row max-h-[92vh]">
+      <!-- Left: Interactive 3D Single-Book Preview + Cover Upload -->
+      <div class="panel-subtle lg:w-[43%] p-5 flex flex-col items-center justify-between gap-4 border-b lg:border-b-0 lg:border-r" style="border-color: var(--border);">
+        <div class="w-full flex items-center justify-between text-[11px] muted-text">
+          <span id="detailMetaBadge">拖曳旋轉檢視 360° 裝幀</span>
+          <span id="detailThicknessBadge" class="font-medium" style="color: var(--accent);">320 頁 · 約 22.6 mm</span>
+        </div>
+
+        <div id="inspectStage" class="inspect-stage w-full h-[250px] sm:h-[290px]">
+          <div id="inspectPivot" class="inspect-pivot"></div>
+        </div>
+
+        <!-- Quick View-Angle Presets -->
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <button type="button" data-angle="front" class="angle-btn px-3 py-1 rounded-full text-[11px] glass-pill">封面</button>
+          <button type="button" data-angle="spine" class="angle-btn px-3 py-1 rounded-full text-[11px] glass-pill">書背</button>
+          <button type="button" data-angle="back" class="angle-btn px-3 py-1 rounded-full text-[11px] glass-pill">封底</button>
+          <button type="button" data-angle="iso" class="angle-btn px-3 py-1 rounded-full text-[11px] accent-btn">斜視</button>
+        </div>
+
+        <!-- Custom Cover Image Upload Zone -->
+        <div id="detailDropZone" class="drop-zone w-full rounded-xl border border-dashed p-3 text-center transition-colors" style="border-color: var(--border);">
+          <label class="cursor-pointer block">
+            <span class="text-xs font-medium block">拖曳或點擊上傳自訂封面</span>
+            <span class="text-[11px] muted-text block mt-0.5">支援 JPG / PNG / WebP / GIF（自動壓縮保存）</span>
+            <input id="detailCoverInput" type="file" accept="image/*" class="hidden" />
+          </label>
+          <div id="detailCoverActions" class="hidden flex items-center justify-center gap-2 mt-2.5 flex-wrap">
+            <button id="btnToggleCoverFit" type="button" class="text-[11px] px-2.5 py-1 rounded-full glass-pill">填滿裁切</button>
+            <button id="btnExtractDetailColor" type="button" class="text-[11px] px-2.5 py-1 rounded-full glass-pill">從封面擷取書背色</button>
+            <button id="btnRemoveCover" type="button" class="text-[11px] px-2.5 py-1 rounded-full text-rose-600 border border-rose-500/30 hover:bg-rose-500/10">移除封面</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Editable Book Fields & Notes -->
+      <div class="flex-1 flex flex-col max-h-[54vh] lg:max-h-[92vh]">
+        <div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+          <h2 id="detailTitleHeading" class="font-serif text-base font-semibold truncate">書籍詳情</h2>
+          <div class="flex items-center gap-2">
+            <span id="saveIndicator" class="text-[11px] muted-text">已自動儲存</span>
+            <button id="btnCloseDetail" type="button" class="w-8 h-8 rounded-full hover:bg-black/5 flex items-center justify-center text-lg leading-none muted-text">×</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <!-- Basic Info -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="text-[11px] muted-text block mb-1">書名</label>
+              <input id="editTitle" type="text" class="w-full px-3 py-1.5 rounded-lg text-sm font-serif border bg-transparent focus:outline-none focus:ring-1" style="border-color: var(--border); --tw-ring-color: var(--accent);" />
+            </div>
+            <div>
+              <label class="text-[11px] muted-text block mb-1">作者</label>
+              <input id="editAuthor" type="text" class="w-full px-3 py-1.5 rounded-lg text-sm border bg-transparent focus:outline-none focus:ring-1" style="border-color: var(--border); --tw-ring-color: var(--accent);" />
+            </div>
+          </div>
+
+          <!-- Tags & Status -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label class="text-[11px] muted-text block mb-1">出版社／分類標籤</label>
+              <input id="editTags" type="text" placeholder="例如：經典文學, 存在主義" class="w-full px-3 py-1.5 rounded-lg text-xs border bg-transparent focus:outline-none focus:ring-1" style="border-color: var(--border); --tw-ring-color: var(--accent);" />
+            </div>
+            <div>
+              <label class="text-[11px] muted-text block mb-1">閱讀狀態</label>
+              <div class="flex gap-1.5">
+                <button type="button" data-status="想讀" class="edit-status-btn flex-1 py-1.5 rounded-lg text-xs border" style="border-color: var(--border);">想讀</button>
+                <button type="button" data-status="閱讀中" class="edit-status-btn flex-1 py-1.5 rounded-lg text-xs border" style="border-color: var(--border);">閱讀中</button>
+                <button type="button" data-status="已讀完" class="edit-status-btn flex-1 py-1.5 rounded-lg text-xs border" style="border-color: var(--border);">已讀完</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rating & Page Count -> Dynamic Thickness -->
+          <div class="panel-subtle rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium">頁數與書背厚度</span>
+              <span id="editThickReadout" class="text-[11px] font-medium" style="color: var(--accent);">約 22.6 mm</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <input id="editPagesSlider" type="range" min="16" max="2000" value="320" class="page-slider flex-1" />
+              <div class="flex items-center gap-1 shrink-0">
+                <input id="editPagesNum" type="number" min="16" max="2000" value="320" class="w-16 px-2 py-1 rounded-lg text-xs text-center border bg-transparent focus:outline-none" style="border-color: var(--border);" />
+                <span class="text-[11px] muted-text">頁</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-xs muted-text">評分</span>
+              <div id="editRatingStars" class="flex items-center gap-1 text-lg leading-none"></div>
+            </div>
+          </div>
+
+          <!-- Spine Color Picker -->
+          <div>
+            <label class="text-[11px] muted-text block mb-1.5">書背布面色</label>
+            <div class="flex items-center gap-2 flex-wrap">
+              <div id="editPaletteRow" class="flex items-center gap-2 flex-wrap"></div>
+              <label class="w-6 h-6 rounded-full border flex items-center justify-center cursor-pointer text-[10px] muted-text overflow-hidden" style="border-color: var(--border);" title="自訂顏色">
+                <input id="editColorInput" type="color" class="opacity-0 w-0 h-0" />＋
+              </label>
+            </div>
+          </div>
+
+          <!-- Quotes & Notes -->
+          <div>
+            <label class="text-[11px] muted-text block mb-1">關鍵摘錄</label>
+            <textarea id="editQuotes" rows="3" placeholder="記下觸動你的句子…" class="w-full px-3 py-2 rounded-xl text-sm font-serif leading-relaxed border bg-transparent focus:outline-none resize-y" style="border-color: var(--border);"></textarea>
+          </div>
+          <div>
+            <label class="text-[11px] muted-text block mb-1">個人心得</label>
+            <textarea id="editNotes" rows="3" placeholder="寫下你的思考、聯想或筆記…" class="w-full px-3 py-2 rounded-xl text-sm leading-relaxed border bg-transparent focus:outline-none resize-y" style="border-color: var(--border);"></textarea>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div class="px-5 py-3 border-t flex items-center justify-between gap-2 flex-wrap" style="border-color: var(--border);">
+          <div class="flex items-center gap-2">
+            <button id="btnCopyObsidian" type="button" class="text-xs px-3 py-1.5 rounded-full glass-pill hover:opacity-85">複製 Obsidian 筆記</button>
+            <button id="btnDeleteBook" type="button" class="text-xs px-3 py-1.5 rounded-full text-rose-600 hover:bg-rose-500/10">刪除書籍</button>
+            <button id="btnConfirmDelete" type="button" class="hidden text-xs px-3 py-1.5 rounded-full bg-rose-600 text-white hover:opacity-90">確定刪除？</button>
+          </div>
+          <button id="btnDoneDetail" type="button" class="text-xs px-4 py-1.5 rounded-full accent-btn font-medium hover:opacity-90">完成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Add Book Modal ===== -->
+  <div id="addModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card panel-card w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
+        <h2 class="font-serif text-base font-semibold">新增書籍</h2>
+        <button id="btnCloseAdd" type="button" class="w-8 h-8 rounded-full hover:bg-black/5 flex items-center justify-center text-lg leading-none muted-text">×</button>
+      </div>
+
+      <form id="addBookForm" class="overflow-y-auto px-5 py-4 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="text-[11px] muted-text block mb-1">書名 *</label>
+            <input id="addTitle" required type="text" placeholder="輸入書名" class="w-full px-3 py-1.5 rounded-lg text-sm font-serif border bg-transparent focus:outline-none" style="border-color: var(--border);" />
+          </div>
+          <div>
+            <label class="text-[11px] muted-text block mb-1">作者 *</label>
+            <input id="addAuthor" required type="text" placeholder="輸入作者" class="w-full px-3 py-1.5 rounded-lg text-sm border bg-transparent focus:outline-none" style="border-color: var(--border);" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="text-[11px] muted-text block mb-1">閱讀狀態</label>
+            <select id="addStatus" class="w-full px-3 py-1.5 rounded-lg text-xs border bg-transparent focus:outline-none" style="border-color: var(--border);">
+              <option value="想讀">想讀</option>
+              <option value="閱讀中">閱讀中</option>
+              <option value="已讀完">已讀完</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] muted-text block mb-1">分類標籤</label>
+            <input id="addTags" type="text" placeholder="文學, 哲學" class="w-full px-3 py-1.5 rounded-lg text-xs border bg-transparent focus:outline-none" style="border-color: var(--border);" />
+          </div>
+          <div>
+            <label class="text-[11px] muted-text block mb-1">評分</label>
+            <div id="addRatingStars" class="flex items-center gap-1 text-lg leading-none h-8"></div>
+          </div>
+        </div>
+
+        <!-- Page Count Slider + Mini Spine Thickness Bar Preview -->
+        <div class="panel-subtle rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium">頁數與預估厚度</span>
+            <span id="addThickReadout" class="text-[11px] font-medium" style="color: var(--accent);">320 頁 · 約 22.6 mm</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <input id="addPagesSlider" type="range" min="16" max="2000" value="320" class="page-slider flex-1" />
+            <div class="flex items-center gap-1 shrink-0">
+              <input id="addPagesNum" type="number" min="16" max="2000" value="320" class="w-16 px-2 py-1 rounded-lg text-xs text-center border bg-transparent focus:outline-none" style="border-color: var(--border);" />
+              <span class="text-[11px] muted-text">頁</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 pt-1">
+            <span class="text-[11px] muted-text shrink-0">書背厚度預覽：</span>
+            <div class="h-5 flex items-center">
+              <div id="addSpinePreviewBar" class="h-5 rounded-[2px] shadow-sm transition-all duration-150" style="width: 28px; background: #566E82;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Spine Color -->
+        <div>
+          <label class="text-[11px] muted-text block mb-1.5">書背布面色</label>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div id="addPaletteRow" class="flex items-center gap-2 flex-wrap"></div>
+            <label class="w-6 h-6 rounded-full border flex items-center justify-center cursor-pointer text-[10px] muted-text overflow-hidden" style="border-color: var(--border);" title="自訂顏色">
+              <input id="addColorInput" type="color" value="#566E82" class="opacity-0 w-0 h-0" />＋
+            </label>
+          </div>
+        </div>
+
+        <!-- Cover Image Upload -->
+        <div id="addDropZone" class="drop-zone rounded-xl border border-dashed p-3.5 flex flex-col sm:flex-row items-center gap-4" style="border-color: var(--border);">
+          <div id="addCoverPreviewBox" class="w-16 h-24 rounded-md border flex items-center justify-center overflow-hidden shrink-0 panel-subtle text-[10px] muted-text text-center px-1" style="border-color: var(--border);">
+            尚無封面
+          </div>
+          <div class="flex-1 text-center sm:text-left space-y-1.5">
+            <label class="cursor-pointer inline-block">
+              <span class="text-xs font-medium underline underline-offset-2">選擇或拖曳上傳封面圖片</span>
+              <input id="addCoverInput" type="file" accept="image/*" class="hidden" />
+            </label>
+            <p class="text-[11px] muted-text">支援 JPG / PNG / WebP / GIF，自動壓縮保存於本機</p>
+            <div id="addCoverActions" class="hidden flex items-center justify-center sm:justify-start gap-2 pt-1 flex-wrap">
+              <button id="btnAddToggleFit" type="button" class="text-[11px] px-2.5 py-0.5 rounded-full glass-pill">填滿裁切</button>
+              <button id="btnAddExtractColor" type="button" class="text-[11px] px-2.5 py-0.5 rounded-full glass-pill">從封面擷取書背色</button>
+              <button id="btnAddRemoveCover" type="button" class="text-[11px] px-2.5 py-0.5 rounded-full text-rose-600">移除</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="text-[11px] muted-text block mb-1">初始摘錄</label>
+            <textarea id="addQuotes" rows="2" placeholder="選填" class="w-full px-3 py-1.5 rounded-lg text-xs border bg-transparent focus:outline-none" style="border-color: var(--border);"></textarea>
+          </div>
+          <div>
+            <label class="text-[11px] muted-text block mb-1">初始心得</label>
+            <textarea id="addNotes" rows="2" placeholder="選填" class="w-full px-3 py-1.5 rounded-lg text-xs border bg-transparent focus:outline-none" style="border-color: var(--border);"></textarea>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t flex items-center justify-end gap-2" style="border-color: var(--border);">
+          <button id="btnCancelAdd" type="button" class="text-xs px-4 py-1.5 rounded-full glass-pill">取消</button>
+          <button type="submit" class="text-xs px-5 py-1.5 rounded-full accent-btn font-medium">放入圓環</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Reset Sample Books Confirm Modal ===== -->
+  <div id="resetModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card panel-card w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-4">
+      <h3 class="font-serif text-base font-semibold">重置範例書單？</h3>
+      <p class="text-xs muted-text leading-relaxed">這將會還原為預設的 8 本經典文學書目，並覆蓋目前儲存在本機的書籍與上傳封面。</p>
+      <div class="flex items-center justify-end gap-2">
+        <button id="btnCancelReset" type="button" class="text-xs px-4 py-1.5 rounded-full glass-pill">取消</button>
+        <button id="btnConfirmReset" type="button" class="text-xs px-4 py-1.5 rounded-full bg-rose-600 text-white hover:opacity-90">確定重置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast glass-pill rounded-full px-4 py-2 text-xs font-medium shadow-lg"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const STORAGE_KEY = 'circle_shelf_v4';
+      const THEME_KEY = 'circle_shelf_theme_v4';
+      const MAX_H = 232;
+
+      const PALETTE = [
+        { name: '莫蘭迪藍', hex: '#566E82' },
+        { name: '鼠尾草綠', hex: '#6E7F74' },
+        { name: '赤陶紅', hex: '#9A6352' },
+        { name: '暖灰褐', hex: '#8A7E72' },
+        { name: '深石板灰', hex: '#4A5056' },
+        { name: '酒紅', hex: '#6F4046' },
+        { name: '砂岩米', hex: '#A6957B' },
+        { name: '靛藍', hex: '#3F4E66' }
+      ];
+
+      const DEFAULT_BOOKS = [
+        {
+          id: 'bk-1',
+          title: '美麗新世界',
+          author: '奧爾德斯·赫胥黎',
+          pages: 288,
+          height: 220,
+          width: 148,
+          status: '已讀完',
+          rating: 5,
+          tags: '反烏托邦, 經典文學',
+          color: '#566E82',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「人們會愛上壓迫他們的東西，崇拜那些使他們喪失思考能力的科技。」',
+          notes: '以愉悅與娛樂消解自由意志的寓言，讀完對當代演算法與注意力經濟更有感。',
+          createdAt: '2026-12-01'
+        },
+        {
+          id: 'bk-2',
+          title: '異鄉人',
+          author: '卡繆',
+          pages: 168,
+          height: 210,
+          width: 144,
+          status: '已讀完',
+          rating: 5,
+          tags: '存在主義, 法國文學',
+          color: '#A6957B',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「今天，媽媽死了。也許是昨天，我不知道。」',
+          notes: '平靜疏離的語氣反而讓荒謬感更加鋒利。',
+          createdAt: '2026-12-02'
+        },
+        {
+          id: 'bk-3',
+          title: '卡拉馬助夫兄弟們',
+          author: '杜斯妥也夫斯基',
+          pages: 840,
+          height: 232,
+          width: 156,
+          status: '閱讀中',
+          rating: 5,
+          tags: '俄國文學, 哲學小說',
+          color: '#6F4046',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「愛在行動上是件艱難而可怕的事，不像夢中的愛那麼輕鬆。」',
+          notes: '厚重但充滿靈魂辯證的鉅著，宗教大法官一章值得反覆重讀。',
+          createdAt: '2026-12-03'
+        },
+        {
+          id: 'bk-4',
+          title: '挪威的森林',
+          author: '村上春樹',
+          pages: 432,
+          height: 224,
+          width: 150,
+          status: '已讀完',
+          rating: 4,
+          tags: '日本文學, 成長小說',
+          color: '#6E7F74',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「死不是生的對極，而是潛伏在生之中。」',
+          notes: '青春的孤獨、失去與記憶，讀起來像一張柔和卻帶點微雨的唱片。',
+          createdAt: '2026-12-04'
+        },
+        {
+          id: 'bk-5',
+          title: '薛西弗斯的神話',
+          author: '卡繆',
+          pages: 216,
+          height: 214,
+          width: 146,
+          status: '閱讀中',
+          rating: 4,
+          tags: '哲學隨筆, 荒謬哲學',
+          color: '#9A6352',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「我們必須想像薛西弗斯是快樂的。」',
+          notes: '直面荒謬並不是放棄，而是清醒地反抗與創造。',
+          createdAt: '2026-12-05'
+        },
+        {
+          id: 'bk-6',
+          title: '伊凡·伊里奇之死',
+          author: '托爾斯泰',
+          pages: 136,
+          height: 208,
+          width: 142,
+          status: '已讀完',
+          rating: 5,
+          tags: '中篇小說, 生命哲思',
+          color: '#8A7E72',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「也許我的一生並不是我所應該活的那樣。」',
+          notes: '篇幅短小卻震耳欲聾，逼人誠實檢視「體面」與「真實」的距離。',
+          createdAt: '2026-12-06'
+        },
+        {
+          id: 'bk-7',
+          title: '素食者',
+          author: '韓江',
+          pages: 240,
+          height: 218,
+          width: 146,
+          status: '已讀完',
+          rating: 4,
+          tags: '韓國文學, 心理',
+          color: '#4A5056',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '「我做了一個夢。」',
+          notes: '冷冽而詩意的筆觸，對家庭與身體規訓的安靜抗拒。',
+          createdAt: '2026-12-07'
+        },
+        {
+          id: 'bk-8',
+          title: '白夜行',
+          author: '東野圭吾',
+          pages: 608,
+          height: 228,
+          width: 152,
+          status: '想讀',
+          rating: 0,
+          tags: '推理小說, 日本文學',
+          color: '#3F4E66',
+          coverImage: null,
+          coverFit: 'cover',
+          quotes: '',
+          notes: '準備留給長假一口氣讀完。',
+          createdAt: '2026-12-08'
+        }
+      ];
+
+      // ===== App State =====
+      const state = {
+        books: [],
+        search: '',
+        angle: 0,
+        targetAngle: 0,
+        velocity: 0,
+        isDragging: false,
+        dragStartX: 0,
+        dragStartAngle: 0,
+        dragDist: 0,
+        ringRadius: 340,
+        bookAngles: [],
+        openBookId: null,
+        inspectYaw: 34,
+        inspectPitch: -18,
+        addColor: '#566E82',
+        addRating: 0,
+        addCoverData: null,
+        addCoverFit: 'cover'
+      };
+
+      // ===== Math & Visual Helpers =====
+      function clampPages(p) {
+        const n = Math.round(Number(p) || 240);
+        return Math.max(16, Math.min(2000, n));
+      }
+      function getThickMm(pages) {
+        return Math.round((clampPages(pages) * 0.055 + 5) * 10) / 10;
+      }
+      function getThicknessPx(pages) {
+        return Math.round(Math.max(15, Math.min(72, clampPages(pages) * 0.052 + 11)));
+      }
+      function getBookDims(book) {
+        const p = clampPages(book.pages);
+        const T = getThicknessPx(p);
+        const W = book.width || 148;
+        const H = book.height || 220;
+        return { T, W, H, mm: getThickMm(p), pages: p };
+      }
+      function normalizeDeg(d) {
+        let x = d % 360;
+        if (x > 180) x -= 360;
+        if (x < -180) x += 360;
+        return x;
+      }
+      function escapeHtml(s) {
+        return String(s ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+      function getContrastInk(hex) {
+        const clean = (hex || '#566E82').replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16) || 86;
+        const g = parseInt(clean.substring(2, 4), 16) || 110;
+        const b = parseInt(clean.substring(4, 6), 16) || 130;
+        const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+        return yiq > 158 ? '#262320' : '#F6F2EA';
+      }
+
+      // ===== Persistence =====
+      function loadBooks() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length >= 0) return parsed;
+          }
+        } catch (_) {}
+        return JSON.parse(JSON.stringify(DEFAULT_BOOKS));
+      }
+      function saveBooks() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.books));
+          return true;
+        } catch (err) {
+          showToast('本機儲存空間已滿，建議減少高解析度封面或匯出備份');
+          return false;
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+      }
+
+      // ===== Cover Image Compression & Color Extraction =====
+      function compressCoverImage(file) {
+        return new Promise((resolve, reject) => {
+          if (!file || !file.type.startsWith('image/')) {
+            reject(new Error('請選擇圖片檔案（JPG / PNG / WebP / GIF）'));
+            return;
+          }
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('讀取檔案失敗'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('圖片格式無法解析'));
+            img.onload = () => {
+              const maxH = 760;
+              const scale = img.height > maxH ? maxH / img.height : 1;
+              const cw = Math.max(1, Math.round(img.width * scale));
+              const ch = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = cw;
+              canvas.height = ch;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, cw, ch);
+              let out = canvas.toDataURL('image/webp', 0.82);
+              if (!out.startsWith('data:image/webp')) {
+                out = canvas.toDataURL('image/jpeg', 0.82);
+              }
+              resolve(out);
+            };
+            img.src = String(reader.result);
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function extractDominantColor(dataUrl) {
+        return new Promise(resolve => {
+          const img = new Image();
+          img.onerror = () => resolve('#566E82');
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 24;
+            canvas.height = 36;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, 24, 36);
+            const data = ctx.getImageData(0, 0, 24, 36).data;
+            let r = 0, g = 0, b = 0, count = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+              if (lum > 24 && lum < 235) {
+                r += data[i];
+                g += data[i + 1];
+                b += data[i + 2];
+                count++;
+              }
+            }
+            if (!count) { resolve('#566E82'); return; }
+            const toHex = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+            resolve(`#${toHex(r / count)}${toHex(g / count)}${toHex(b / count)}`);
+          };
+          img.src = dataUrl;
+        });
+      }
+
+      // ===== Exact 6-Faced 3D Hardcover Book HTML Builder =====
+      function buildBookFacesHTML(book, scale = 1) {
+        const { T: baseT, W: baseW, H: baseH } = getBookDims(book);
+        const T = Math.round(baseT * scale);
+        const W = Math.round(baseW * scale);
+        const H = Math.round(baseH * scale);
+        const color = book.color || '#566E82';
+        const ink = getContrastInk(color);
+        const titleFontSize = Math.max(9, Math.min(13.5, T * 0.56));
+        const fit = book.coverFit === 'contain' ? 'contain' : 'cover';
+
+        const frontInner = book.coverImage
+          ? `<img src="${book.coverImage}" alt="${escapeHtml(book.title)}" style="width:100%;height:100%;object-fit:${fit};display:block;background:${color};" />`
+          : `<div class="editorial-cover" style="background-color:${color};color:${ink};">
+               <div class="editorial-border"></div>
+               <div class="text-[9px] tracking-[0.22em] opacity-70 uppercase">${escapeHtml((book.tags || '文學').split(',')[0].trim())}</div>
+               <div class="my-auto text-center px-1">
+                 <div class="font-serif font-semibold leading-snug tracking-wider" style="font-size:${Math.round(15 * scale)}px;">${escapeHtml(book.title)}</div>
+                 <div class="w-6 h-px mx-auto my-2 opacity-40" style="background:${ink};"></div>
+                 <div class="opacity-80 tracking-widest" style="font-size:${Math.round(10 * scale)}px;">${escapeHtml(book.author)}</div>
+               </div>
+               <div class="flex items-center justify-between text-[8px] opacity-60 tracking-widest">
+                 <span>${clampPages(book.pages)}P</span>
+                 <span>◇</span>
+               </div>
+             </div>`;
+
+        const stars = '★'.repeat(book.rating || 0) + '☆'.repeat(5 - (book.rating || 0));
+        const shortQuote = (book.quotes || '').trim().slice(0, 46);
+
+        return `
+          <!-- 1. Spine (+Z outward) -->
+          <div class="face face-spine"
+               style="width:${T}px; height:${H}px; background-color:${color}; color:${ink};
+                      transform: translate(-50%, -50%) translateZ(${W / 2}px);">
+            <div class="spine-rule"></div>
+            <div class="spine-title" style="font-size:${titleFontSize}px;">${escapeHtml(book.title)}</div>
+            ${T >= 22 ? `<div class="spine-author">${escapeHtml(book.author)}</div>` : ''}
+            <div class="spine-rule"></div>
+          </div>
+
+          <!-- 2. Fore-edge (-Z inward) -->
+          <div class="face face-fore"
+               style="width:${T}px; height:${H - 6}px;
+                      transform: translate(-50%, -50%) rotateY(180deg) translateZ(${W / 2 - 3}px);"></div>
+
+          <!-- 3. Front Cover (-X side) -->
+          <div class="face face-front"
+               style="width:${W}px; height:${H}px; background-color:${color};
+                      transform: translate(-50%, -50%) rotateY(-90deg) translateZ(${T / 2}px);">
+            ${frontInner}
+          </div>
+
+          <!-- 4. Back Cover (+X side) -->
+          <div class="face face-back"
+               style="width:${W}px; height:${H}px; background-color:${color}; color:${ink};
+                      transform: translate(-50%, -50%) rotateY(90deg) translateZ(${T / 2}px);">
+            <div class="editorial-cover" style="background-color:${color}; color:${ink};">
+              <div class="editorial-border"></div>
+              <div class="text-[9px] tracking-[0.18em] opacity-65">${escapeHtml(book.status || '想讀')}</div>
+              <div class="my-auto text-center px-2 space-y-2">
+                ${shortQuote ? `<p class="font-serif italic leading-relaxed opacity-85" style="font-size:${Math.round(9.5 * scale)}px;">${escapeHtml(shortQuote)}</p>` : ''}
+                <div class="tracking-widest opacity-80" style="font-size:${Math.round(10 * scale)}px;">${stars}</div>
+              </div>
+              <div class="flex items-end justify-between opacity-55">
+                <span class="text-[8px] tracking-widest">${clampPages(book.pages)} 頁</span>
+                <svg width="34" height="14" viewBox="0 0 34 14" fill="currentColor" aria-hidden="true">
+                  <rect x="0" y="0" width="2" height="14"/><rect x="3" y="0" width="1" height="14"/>
+                  <rect x="6" y="0" width="3" height="14"/><rect x="11" y="0" width="1" height="14"/>
+                  <rect x="14" y="0" width="2" height="14"/><rect x="18" y="0" width="1" height="14"/>
+                  <rect x="21" y="0" width="3" height="14"/><rect x="26" y="0" width="1" height="14"/>
+                  <rect x="29" y="0" width="2" height="14"/><rect x="32" y="0" width="2" height="14"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Top Page Edge (faces UP; bottom edge aligns with +Z spine headband) -->
+          <div class="face face-top"
+               style="width:${Math.max(8, T - 2)}px; height:${W - 4}px;
+                      border-bottom: 4px solid ${color};
+                      border-top: 2px solid ${color};
+                      transform: translate(-50%, -50%) rotateX(90deg) translateZ(${H / 2 - 3}px);"></div>
+
+          <!-- 6. Bottom Page Edge -->
+          <div class="face face-bottom"
+               style="width:${Math.max(8, T - 2)}px; height:${W - 4}px;
+                      border-top: 3px solid ${color};
+                      transform: translate(-50%, -50%) rotateX(-90deg) translateZ(${H / 2 - 3}px);"></div>
+        `;
+      }
+
+      // ===== Filtering & Ring Rendering =====
+      function getFilteredBooks() {
+        const q = state.search.trim().toLowerCase();
+        if (!q) return state.books;
+        return state.books.filter(b =>
+          (b.title || '').toLowerCase().includes(q) ||
+          (b.author || '').toLowerCase().includes(q) ||
+          (b.tags || '').toLowerCase().includes(q) ||
+          (b.status || '').toLowerCase().includes(q)
+        );
+      }
+
+      function computeSceneScale() {
+        const targetDiameter = (state.ringRadius + 150) * 2.25;
+        const scaleW = window.innerWidth / targetDiameter;
+        const scaleH = (window.innerHeight * 0.85) / (targetDiameter * 0.56 + 260);
+        const s = Math.min(1.08, Math.max(0.45, Math.min(scaleW, scaleH)));
+        document.getElementById('cameraTilt').style.setProperty('--scene-scale', s.toFixed(3));
+      }
+
+      function renderRing() {
+        const list = getFilteredBooks();
+        document.getElementById('bookCountBadge').textContent = `共 ${state.books.length} 本`;
+        const ring = document.getElementById('ring');
+        const empty = document.getElementById('emptyState');
+
+        if (!list.length) {
+          ring.innerHTML = '';
+          state.bookAngles = [];
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+
+        // Dynamic radius so books never collide and show generous cover/spine/top angles
+        const sumArc = list.reduce((s, b) => s + getThicknessPx(b.pages) + 115, 0);
+        state.ringRadius = Math.max(265, Math.min(540, Math.round(sumArc / (2 * Math.PI))));
+
+        const step = 360 / list.length;
+        state.bookAngles = list.map((_, i) => i * step);
+
+        ring.innerHTML = list.map((book, i) => {
+          const { T, W, H } = getBookDims(book);
+          const theta = state.bookAngles[i];
+          const floorOffsetY = (MAX_H - H) / 2 - MAX_H * 0.08;
+          return `
+            <div class="book-slot" data-id="${book.id}" data-idx="${i}"
+                 style="transform: rotateY(${theta}deg) translateZ(${state.ringRadius}px);">
+              <div class="book-shadow"
+                   style="width:${T + 34}px; height:${W + 28}px;
+                          transform: translate(-50%, -50%) translateY(${floorOffsetY + H / 2 + 8}px) rotateX(90deg);"></div>
+              <div class="book-lift">
+                <div class="book-3d" style="transform: translateY(${floorOffsetY}px);">
+                  ${buildBookFacesHTML(book, 1)}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        ring.querySelectorAll('.book-slot').forEach(slot => {
+          const idx = Number(slot.dataset.idx);
+          const id = slot.dataset.id;
+          slot.querySelectorAll('.face').forEach(face => {
+            face.addEventListener('pointerenter', () => {
+              if (!state.isDragging) slot.classList.add('is-hovered');
+            });
+            face.addEventListener('pointerleave', () => {
+              slot.classList.remove('is-hovered');
+            });
+            face.addEventListener('click', e => {
+              if (state.dragDist >= 6) return;
+              e.stopPropagation();
+              focusBook(idx, true, id);
+            });
+          });
+        });
+
+        computeSceneScale();
+        applyRingRotation();
+      }
+
+      function applyRingRotation() {
+        document.getElementById('ring').style.transform = `rotateY(${state.angle}deg)`;
+      }
+
+      function getCenteredIndex() {
+        if (!state.bookAngles.length) return 0;
+        let best = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < state.bookAngles.length; i++) {
+          const d = Math.abs(normalizeDeg(state.bookAngles[i] + state.angle));
+          if (d < bestDist) {
+            bestDist = d;
+            best = i;
+          }
+        }
+        return best;
+      }
+
+      function focusBook(idx, openModalAfter, bookId) {
+        if (!state.bookAngles.length) return;
+        const desired = -state.bookAngles[idx];
+        state.targetAngle = state.angle + normalizeDeg(desired - state.angle);
+        state.velocity = 0;
+        if (openModalAfter && bookId) {
+          setTimeout(() => openDetailModal(bookId), 240);
+        }
+      }
+
+      function animate() {
+        if (!state.isDragging) {
+          if (Math.abs(state.velocity) > 0.02) {
+            state.angle += state.velocity;
+            state.targetAngle = state.angle;
+            state.velocity *= 0.92;
+            applyRingRotation();
+          } else {
+            const diff = state.targetAngle - state.angle;
+            if (Math.abs(diff) > 0.04) {
+              state.angle += diff * 0.12;
+              applyRingRotation();
+            }
+          }
+        }
+        requestAnimationFrame(animate);
+      }
+
+      // ===== Detail Modal =====
+      function getOpenBook() {
+        return state.books.find(b => b.id === state.openBookId) || null;
+      }
+
+      function renderInspectBook(book) {
+        const pivot = document.getElementById('inspectPivot');
+        pivot.innerHTML = buildBookFacesHTML(book, 1.04);
+        const mm = getThickMm(book.pages);
+        const p = clampPages(book.pages);
+        document.getElementById('detailThicknessBadge').textContent = `${p} 頁 · 約 ${mm} mm`;
+        document.getElementById('editThickReadout').textContent = `約 ${mm} mm`;
+        applyInspectTransform();
+      }
+
+      function applyInspectTransform() {
+        document.getElementById('inspectPivot').style.transform =
+          `rotateX(${state.inspectPitch}deg) rotateY(${state.inspectYaw}deg)`;
+      }
+
+      function openDetailModal(bookId) {
+        const book = state.books.find(b => b.id === bookId);
+        if (!book) return;
+        state.openBookId = bookId;
+        state.inspectYaw = 34;
+        state.inspectPitch = -18;
+        document.getElementById('btnConfirmDelete').classList.add('hidden');
+        document.getElementById('btnDeleteBook').classList.remove('hidden');
+
+        renderInspectBook(book);
+        populateDetailForm(book);
+        document.getElementById('detailModal').classList.add('open');
+      }
+
+      function closeDetailModal() {
+        document.getElementById('detailModal').classList.remove('open');
+        state.openBookId = null;
+        renderRing();
+      }
+
+      function populateDetailForm(book) {
+        document.getElementById('detailTitleHeading').textContent = book.title;
+        document.getElementById('editTitle').value = book.title || '';
+        document.getElementById('editAuthor').value = book.author || '';
+        document.getElementById('editTags').value = book.tags || '';
+        document.getElementById('editPagesNum').value = clampPages(book.pages);
+        document.getElementById('editPagesSlider').value = clampPages(book.pages);
+        document.getElementById('editColorInput').value = book.color || '#566E82';
+        document.getElementById('editQuotes').value = book.quotes || '';
+        document.getElementById('editNotes').value = book.notes || '';
+
+        const hasCover = Boolean(book.coverImage);
+        document.getElementById('detailCoverActions').classList.toggle('hidden', !hasCover);
+        document.getElementById('btnToggleCoverFit').textContent = book.coverFit === 'contain' ? '完整顯示' : '填滿裁切';
+
+        document.querySelectorAll('.edit-status-btn').forEach(btn => {
+          const active = btn.dataset.status === book.status;
+          btn.className = `edit-status-btn flex-1 py-1.5 rounded-lg text-xs border transition-colors ${active ? 'accent-btn border-transparent font-medium' : 'bg-transparent muted-text'}`;
+          if (!active) btn.style.borderColor = 'var(--border)';
+        });
+
+        renderStars('editRatingStars', book.rating || 0, val => {
+          book.rating = book.rating === val ? 0 : val;
+          saveBooks();
+          renderInspectBook(book);
+          populateDetailForm(book);
+        });
+
+        renderPalette('editPaletteRow', book.color, hex => {
+          book.color = hex;
+          document.getElementById('editColorInput').value = hex;
+          saveBooks();
+          renderInspectBook(book);
+          renderPalette('editPaletteRow', hex, arguments.callee);
+        });
+      }
+
+      function renderStars(containerId, rating, onSelect) {
+        const el = document.getElementById(containerId);
+        el.innerHTML = [1, 2, 3, 4, 5].map(n => `
+          <button type="button" data-star="${n}" class="hover:scale-110 transition-transform"
+                  style="color:${n <= rating ? 'var(--accent-warm)' : 'var(--border)'};">★</button>
+        `).join('');
+        el.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => onSelect(Number(btn.dataset.star)));
+        });
+      }
+
+      function renderPalette(containerId, activeColor, onPick) {
+        const el = document.getElementById(containerId);
+        el.innerHTML = PALETTE.map(p => `
+          <button type="button" data-color="${p.hex}" title="${p.name}"
+                  class="w-6 h-6 rounded-full border-2 transition-transform hover:scale-110"
+                  style="background:${p.hex}; border-color:${activeColor === p.hex ? 'var(--ink)' : 'rgba(255,255,255,0.6)'};"></button>
+        `).join('');
+        el.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => onPick(btn.dataset.color));
+        });
+      }
+
+      // ===== Add Modal Helpers =====
+      function updateAddUI() {
+        const p = clampPages(document.getElementById('addPagesNum').value);
+        document.getElementById('addThickReadout').textContent = `${p} 頁 · 約 ${getThickMm(p)} mm`;
+        const bar = document.getElementById('addSpinePreviewBar');
+        bar.style.width = `${getThicknessPx(p)}px`;
+        bar.style.background = state.addColor;
+
+        const box = document.getElementById('addCoverPreviewBox');
+        if (state.addCoverData) {
+          box.innerHTML = `<img src="${state.addCoverData}" alt="預覽" style="width:100%;height:100%;object-fit:${state.addCoverFit};" />`;
+          document.getElementById('addCoverActions').classList.remove('hidden');
+          document.getElementById('btnAddToggleFit').textContent = state.addCoverFit === 'contain' ? '完整顯示' : '填滿裁切';
+        } else {
+          box.innerHTML = '尚無封面';
+          document.getElementById('addCoverActions').classList.add('hidden');
+        }
+      }
+
+      // ===== Export / Copy Helpers =====
+      function downloadFile(content, filename, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+      function copyText(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+      }
+
+      // ===== Event Wiring =====
+      function bindEvents() {
+        // Theme Toggle
+        const applyTheme = dark => {
+          document.body.classList.toggle('dark', dark);
+          document.getElementById('themeIcon').textContent = dark ? '☾' : '◐';
+          document.getElementById('themeLabel').textContent = dark ? '深夜' : '晨光';
+          try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (_) {}
+        };
+        applyTheme(localStorage.getItem(THEME_KEY) === 'dark');
+        document.getElementById('btnThemeToggle').addEventListener('click', () => {
+          applyTheme(!document.body.classList.contains('dark'));
+        });
+
+        // Search Pill
+        const sInput = document.getElementById('searchInput');
+        const sClear = document.getElementById('btnSearchClear');
+        document.getElementById('btnSearchToggle').addEventListener('click', () => {
+          const isHidden = sInput.classList.contains('hidden');
+          sInput.classList.toggle('hidden', !isHidden);
+          sClear.classList.toggle('hidden', !isHidden || !sInput.value);
+          if (isHidden) sInput.focus();
+        });
+        sInput.addEventListener('input', () => {
+          state.search = sInput.value;
+          sClear.classList.toggle('hidden', !sInput.value);
+          state.angle = 0;
+          state.targetAngle = 0;
+          renderRing();
+        });
+        const clearSearch = () => {
+          state.search = '';
+          sInput.value = '';
+          sClear.classList.add('hidden');
+          renderRing();
+        };
+        sClear.addEventListener('click', clearSearch);
+        document.getElementById('btnClearEmpty').addEventListener('click', clearSearch);
+
+        // Backup Dropdown
+        const bMenu = document.getElementById('backupMenu');
+        document.getElementById('btnBackupToggle').addEventListener('click', e => {
+          e.stopPropagation();
+          bMenu.classList.toggle('hidden');
+        });
+        document.addEventListener('click', () => bMenu.classList.add('hidden'));
+
+        // Stage Drag & Wheel
+        const stage = document.getElementById('stageWrapper');
+        stage.addEventListener('pointerdown', e => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          state.isDragging = true;
+          state.dragStartX = e.clientX;
+          state.dragStartAngle = state.angle;
+          state.dragDist = 0;
+          state.velocity = 0;
+          stage.classList.add('is-dragging');
+        });
+        window.addEventListener('pointermove', e => {
+          if (!state.isDragging) return;
+          const dx = e.clientX - state.dragStartX;
+          state.dragDist = Math.max(state.dragDist, Math.abs(dx));
+          const next = state.dragStartAngle + dx * 0.32;
+          state.velocity = next - state.angle;
+          state.angle = next;
+          state.targetAngle = next;
+          applyRingRotation();
+        });
+        window.addEventListener('pointerup', () => {
+          if (!state.isDragging) return;
+          state.isDragging = false;
+          stage.classList.remove('is-dragging');
+        });
+        stage.addEventListener('wheel', e => {
+          e.preventDefault();
+          const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          state.targetAngle -= d * 0.16;
+          state.velocity = 0;
+        }, { passive: false });
+
+        // Arrow buttons & Keyboard
+        document.getElementById('btnArrowPrev').addEventListener('click', () => {
+          const n = state.bookAngles.length;
+          if (!n) return;
+          focusBook((getCenteredIndex() - 1 + n) % n, false);
+        });
+        document.getElementById('btnArrowNext').addEventListener('click', () => {
+          const n = state.bookAngles.length;
+          if (!n) return;
+          focusBook((getCenteredIndex() + 1) % n, false);
+        });
+        window.addEventListener('keydown', e => {
+          if (e.key === 'Escape') {
+            if (state.openBookId) closeDetailModal();
+            document.getElementById('addModal').classList.remove('open');
+            document.getElementById('resetModal').classList.remove('open');
+            return;
+          }
+          const tag = (e.target && e.target.tagName) || '';
+          if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || state.openBookId) return;
+          if (e.key === 'ArrowLeft') document.getElementById('btnArrowPrev').click();
+          if (e.key === 'ArrowRight') document.getElementById('btnArrowNext').click();
+        });
+        window.addEventListener('resize', computeSceneScale);
+
+        // Detail 3D Book Free Drag
+        let scDrag = false, scX = 0, scY = 0, yaw0 = 0, pitch0 = 0;
+        const scStage = document.getElementById('inspectStage');
+        const scPivot = document.getElementById('inspectPivot');
+        scStage.addEventListener('pointerdown', e => {
+          scDrag = true;
+          scX = e.clientX;
+          scY = e.clientY;
+          yaw0 = state.inspectYaw;
+          pitch0 = state.inspectPitch;
+          scPivot.classList.add('no-transition');
+          scStage.classList.add('is-dragging');
+        });
+        window.addEventListener('pointermove', e => {
+          if (!scDrag) return;
+          state.inspectYaw = yaw0 + (e.clientX - scX) * 0.65;
+          state.inspectPitch = Math.max(-85, Math.min(85, pitch0 - (e.clientY - scY) * 0.45));
+          applyInspectTransform();
+        });
+        window.addEventListener('pointerup', () => {
+          if (!scDrag) return;
+          scDrag = false;
+          scPivot.classList.remove('no-transition');
+          scStage.classList.remove('is-dragging');
+        });
+
+        // Detail Angle Presets
+        document.querySelectorAll('.angle-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const a = btn.dataset.angle;
+            if (a === 'front') { state.inspectYaw = 90; state.inspectPitch = 0; }
+            else if (a === 'spine') { state.inspectYaw = 0; state.inspectPitch = 0; }
+            else if (a === 'back') { state.inspectYaw = -90; state.inspectPitch = 0; }
+            else { state.inspectYaw = 34; state.inspectPitch = -18; }
+            applyInspectTransform();
+            document.querySelectorAll('.angle-btn').forEach(b => {
+              const active = b === btn;
+              b.className = `angle-btn px-3 py-1 rounded-full text-[11px] ${active ? 'accent-btn' : 'glass-pill'}`;
+            });
+          });
+        });
+
+        // Detail Close & Edits
+        document.getElementById('btnCloseDetail').addEventListener('click', closeDetailModal);
+        document.getElementById('btnDoneDetail').addEventListener('click', closeDetailModal);
+        document.getElementById('detailModal').addEventListener('click', e => {
+          if (e.target.id === 'detailModal') closeDetailModal();
+        });
+
+        const flashSaved = () => {
+          const el = document.getElementById('saveIndicator');
+          el.textContent = '已儲存 ✓';
+          setTimeout(() => { el.textContent = '已自動儲存'; }, 1000);
+        };
+
+        const bindEdit = (id, fn) => {
+          document.getElementById(id).addEventListener('input', e => {
+            const b = getOpenBook();
+            if (!b) return;
+            fn(b, e.target.value);
+            saveBooks();
+            flashSaved();
+          });
+        };
+        bindEdit('editTitle', (b, v) => {
+          b.title = v;
+          document.getElementById('detailTitleHeading').textContent = v || '未命名書籍';
+          renderInspectBook(b);
+        });
+        bindEdit('editAuthor', (b, v) => { b.author = v; renderInspectBook(b); });
+        bindEdit('editTags', (b, v) => { b.tags = v; renderInspectBook(b); });
+        bindEdit('editQuotes', (b, v) => { b.quotes = v; });
+        bindEdit('editNotes', (b, v) => { b.notes = v; });
+        bindEdit('editColorInput', (b, v) => {
+          b.color = v;
+          renderInspectBook(b);
+          populateDetailForm(b);
+        });
+
+        const syncDetailPages = val => {
+          const b = getOpenBook();
+          if (!b) return;
+          const p = clampPages(val);
+          b.pages = p;
+          document.getElementById('editPagesNum').value = p;
+          document.getElementById('editPagesSlider').value = p;
+          saveBooks();
+          renderInspectBook(b);
+          flashSaved();
+        };
+        document.getElementById('editPagesNum').addEventListener('input', e => syncDetailPages(e.target.value));
+        document.getElementById('editPagesSlider').addEventListener('input', e => syncDetailPages(e.target.value));
+
+        document.querySelectorAll('.edit-status-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const b = getOpenBook();
+            if (!b) return;
+            b.status = btn.dataset.status;
+            saveBooks();
+            populateDetailForm(b);
+            renderInspectBook(b);
+            flashSaved();
+          });
+        });
+
+        // Detail Cover Upload
+        const handleDetailCover = async file => {
+          const b = getOpenBook();
+          if (!b || !file) return;
+          try {
+            const dataUrl = await compressCoverImage(file);
+            b.coverImage = dataUrl;
+            b.color = await extractDominantColor(dataUrl);
+            if (saveBooks()) {
+              state.inspectYaw = 90;
+              state.inspectPitch = 0;
+              renderInspectBook(b);
+              populateDetailForm(b);
+              showToast('已更新封面並擷取書背色');
+            }
+          } catch (err) {
+            showToast(err.message || '圖片處理失敗');
+          }
+        };
+        document.getElementById('detailCoverInput').addEventListener('change', e => {
+          if (e.target.files[0]) handleDetailCover(e.target.files[0]);
+          e.target.value = '';
+        });
+        const dZone = document.getElementById('detailDropZone');
+        dZone.addEventListener('dragover', e => { e.preventDefault(); dZone.classList.add('drag-over'); });
+        dZone.addEventListener('dragleave', () => dZone.classList.remove('drag-over'));
+        dZone.addEventListener('drop', e => {
+          e.preventDefault();
+          dZone.classList.remove('drag-over');
+          if (e.dataTransfer.files[0]) handleDetailCover(e.dataTransfer.files[0]);
+        });
+        document.getElementById('btnToggleCoverFit').addEventListener('click', () => {
+          const b = getOpenBook();
+          if (!b) return;
+          b.coverFit = b.coverFit === 'contain' ? 'cover' : 'contain';
+          saveBooks();
+          renderInspectBook(b);
+          populateDetailForm(b);
+        });
+        document.getElementById('btnExtractDetailColor').addEventListener('click', async () => {
+          const b = getOpenBook();
+          if (!b || !b.coverImage) return;
+          b.color = await extractDominantColor(b.coverImage);
+          saveBooks();
+          renderInspectBook(b);
+          populateDetailForm(b);
+          showToast('已從封面擷取書背色');
+        });
+        document.getElementById('btnRemoveCover').addEventListener('click', () => {
+          const b = getOpenBook();
+          if (!b) return;
+          b.coverImage = null;
+          saveBooks();
+          renderInspectBook(b);
+          populateDetailForm(b);
+          showToast('已移除封面');
+        });
+
+        // Obsidian Copy
+        document.getElementById('btnCopyObsidian').addEventListener('click', () => {
+          const b = getOpenBook();
+          if (!b) return;
+          const md = [
+            '---',
+            `title: "${b.title}"`,
+            `author: "${b.author}"`,
+            `pages: ${clampPages(b.pages)}`,
+            `status: "${b.status}"`,
+            `rating: ${b.rating || 0}`,
+            `tags: "${b.tags || ''}"`,
+            '---',
+            '',
+            `# [[${b.title}]]`,
+            '',
+            '## 關鍵摘錄',
+            b.quotes || '',
+            '',
+            '## 個人心得',
+            b.notes || ''
+          ].join('\n');
+          copyText(md);
+          showToast('已複製 Obsidian 筆記');
+        });
+
+        // Two-step Delete
+        document.getElementById('btnDeleteBook').addEventListener('click', () => {
+          document.getElementById('btnDeleteBook').classList.add('hidden');
+          document.getElementById('btnConfirmDelete').classList.remove('hidden');
+        });
+        document.getElementById('btnConfirmDelete').addEventListener('click', () => {
+          const b = getOpenBook();
+          if (!b) return;
+          state.books = state.books.filter(x => x.id !== b.id);
+          saveBooks();
+          closeDetailModal();
+          showToast(`已刪除《${b.title}》`);
+        });
+
+        // Add Book Modal
+        const openAdd = () => {
+          state.addColor = '#566E82';
+          state.addRating = 0;
+          state.addCoverData = null;
+          state.addCoverFit = 'cover';
+          document.getElementById('addBookForm').reset();
+          document.getElementById('addPagesNum').value = 320;
+          document.getElementById('addPagesSlider').value = 320;
+          document.getElementById('addColorInput').value = state.addColor;
+          renderStars('addRatingStars', 0, val => {
+            state.addRating = state.addRating === val ? 0 : val;
+            renderStars('addRatingStars', state.addRating, arguments.callee);
+          });
+          renderPalette('addPaletteRow', state.addColor, hex => {
+            state.addColor = hex;
+            document.getElementById('addColorInput').value = hex;
+            updateAddUI();
+            renderPalette('addPaletteRow', hex, arguments.callee);
+          });
+          updateAddUI();
+          document.getElementById('addModal').classList.add('open');
+        };
+        document.getElementById('btnOpenAdd').addEventListener('click', openAdd);
+        document.getElementById('btnCloseAdd').addEventListener('click', () => document.getElementById('addModal').classList.remove('open'));
+        document.getElementById('btnCancelAdd').addEventListener('click', () => document.getElementById('addModal').classList.remove('open'));
+        document.getElementById('addModal').addEventListener('click', e => {
+          if (e.target.id === 'addModal') e.currentTarget.classList.remove('open');
+        });
+
+        document.getElementById('addPagesNum').addEventListener('input', e => {
+          document.getElementById('addPagesSlider').value = clampPages(e.target.value);
+          updateAddUI();
+        });
+        document.getElementById('addPagesSlider').addEventListener('input', e => {
+          document.getElementById('addPagesNum').value = e.target.value;
+          updateAddUI();
+        });
+        document.getElementById('addColorInput').addEventListener('input', e => {
+          state.addColor = e.target.value;
+          updateAddUI();
+        });
+
+        const handleAddCover = async file => {
+          if (!file) return;
+          try {
+            state.addCoverData = await compressCoverImage(file);
+            state.addColor = await extractDominantColor(state.addCoverData);
+            document.getElementById('addColorInput').value = state.addColor;
+            renderPalette('addPaletteRow', state.addColor, hex => {
+              state.addColor = hex;
+              document.getElementById('addColorInput').value = hex;
+              updateAddUI();
+            });
+            updateAddUI();
+            showToast('已載入封面並擷取書背色');
+          } catch (err) {
+            showToast(err.message || '圖片處理失敗');
+          }
+        };
+        document.getElementById('addCoverInput').addEventListener('change', e => {
+          if (e.target.files[0]) handleAddCover(e.target.files[0]);
+          e.target.value = '';
+        });
+        const aZone = document.getElementById('addDropZone');
+        aZone.addEventListener('dragover', e => { e.preventDefault(); aZone.classList.add('drag-over'); });
+        aZone.addEventListener('dragleave', () => aZone.classList.remove('drag-over'));
+        aZone.addEventListener('drop', e => {
+          e.preventDefault();
+          aZone.classList.remove('drag-over');
+          if (e.dataTransfer.files[0]) handleAddCover(e.dataTransfer.files[0]);
+        });
+        document.getElementById('btnAddToggleFit').addEventListener('click', () => {
+          state.addCoverFit = state.addCoverFit === 'contain' ? 'cover' : 'contain';
+          updateAddUI();
+        });
+        document.getElementById('btnAddExtractColor').addEventListener('click', async () => {
+          if (!state.addCoverData) return;
+          state.addColor = await extractDominantColor(state.addCoverData);
+          document.getElementById('addColorInput').value = state.addColor;
+          updateAddUI();
+          showToast('已從封面擷取書背色');
+        });
+        document.getElementById('btnAddRemoveCover').addEventListener('click', () => {
+          state.addCoverData = null;
+          updateAddUI();
+        });
+
+        document.getElementById('addBookForm').addEventListener('submit', e => {
+          e.preventDefault();
+          const title = document.getElementById('addTitle').value.trim();
+          const author = document.getElementById('addAuthor').value.trim();
+          if (!title || !author) return;
+          const now = new Date().toISOString().slice(0, 10);
+          const book = {
+            id: 'bk-' + Date.now(),
+            title,
+            author,
+            pages: clampPages(document.getElementById('addPagesNum').value),
+            height: 212 + Math.floor(Math.random() * 18),
+            width: 146 + Math.floor(Math.random() * 8),
+            status: document.getElementById('addStatus').value,
+            rating: state.addRating,
+            tags: document.getElementById('addTags').value.trim(),
+            color: state.addColor,
+            coverImage: state.addCoverData,
+            coverFit: state.addCoverFit,
+            quotes: document.getElementById('addQuotes').value.trim(),
+            notes: document.getElementById('addNotes').value.trim(),
+            createdAt: now
+          };
+          state.books.push(book);
+          if (saveBooks()) {
+            document.getElementById('addModal').classList.remove('open');
+            clearSearch();
+            const idx = getFilteredBooks().findIndex(b => b.id === book.id);
+            if (idx >= 0) focusBook(idx, false);
+            showToast(`已將《${book.title}》放入圓環`);
+          }
+        });
+
+        // Backup / Export / Reset
+        document.getElementById('btnExportCSV').addEventListener('click', () => {
+          const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const header = ['書名', '作者', '頁數', '預估厚度mm', '閱讀狀態', '評分', '標籤', '關鍵摘錄', '個人心得', '建立日期'].join(',');
+          const rows = state.books.map(b => [
+            b.title, b.author, clampPages(b.pages), getThickMm(b.pages),
+            b.status || '想讀', b.rating || 0, b.tags || '', b.quotes || '', b.notes || '', b.createdAt || ''
+          ].map(esc).join(','));
+          downloadFile('\uFEFF' + [header, ...rows].join('\n'), 'circle-shelf-notion.csv', 'text/csv;charset=utf-8');
+          showToast('已匯出 Notion CSV');
+        });
+        document.getElementById('btnExportJSON').addEventListener('click', () => {
+          downloadFile(JSON.stringify(state.books, null, 2), 'circle-shelf-backup.json', 'application/json');
+          showToast('已匯出 JSON 備份（含封面）');
+        });
+        document.getElementById('inputImportJSON').addEventListener('change', e => {
+          const f = e.target.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const data = JSON.parse(String(reader.result || ''));
+              if (Array.isArray(data)) {
+                state.books = data;
+                saveBooks();
+                renderRing();
+                showToast(`已還原 ${data.length} 本書籍`);
+              } else {
+                showToast('JSON 格式不正確');
+              }
+            } catch (_) {
+              showToast('讀取 JSON 失敗');
+            }
+          };
+          reader.readAsText(f, 'utf-8');
+          e.target.value = '';
+        });
+
+        document.getElementById('btnOpenResetConfirm').addEventListener('click', () => {
+          document.getElementById('resetModal').classList.add('open');
+        });
+        document.getElementById('btnCancelReset').addEventListener('click', () => {
+          document.getElementById('resetModal').classList.remove('open');
+        });
+        document.getElementById('btnConfirmReset').addEventListener('click', () => {
+          state.books = JSON.parse(JSON.stringify(DEFAULT_BOOKS));
+          saveBooks();
+          state.angle = 0;
+          state.targetAngle = 0;
+          document.getElementById('resetModal').classList.remove('open');
+          renderRing();
+          showToast('已重置為預設 8 本書單');
+        });
+      }
+
+      // ===== Boot =====
+      state.books = loadBooks();
+      bindEvents();
+      renderRing();
+      animate();
+    })();
+  </script>
+</body>
+</html>
